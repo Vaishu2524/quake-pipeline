@@ -2,7 +2,7 @@
 
 A daily, self-updating pipeline for global earthquake data. It pulls events from the USGS feed, cleans them, stores them as monthly Parquet files and queries them with DuckDB. A Streamlit dashboard shows a map with tectonic plate boundaries, trends, three statistically tested findings, aftershock sequences and a 7-day M4.5+ forecast that is compared against a baseline.
 
-**Live dashboard:** `[add Streamlit Cloud link]`  ·  **Demo GIF:** `[add]`
+**Dashboard:** `streamlit run app.py`. It has 6 tabs: map with plate boundaries, trends, findings, aftershocks, forecast and SQL.
 
 ![tests](https://github.com/Vaishu2524/quake-pipeline/actions/workflows/ci.yml/badge.svg)
 

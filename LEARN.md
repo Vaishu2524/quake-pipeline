@@ -73,7 +73,7 @@ Har finding mein p-value hai. **p < 0.05** ka matlab hai ki itna bada farak sirf
 ## 6. GitHub Actions
 
 - `daily-ingest.yml`: cron se roz chalta hai, data laata hai, phir `check_quality.py` chalata hai. Quality check pass ho tabhi commit hota hai.
-- `ci.yml`: har push pe 22 tests chalata hai.
+- `ci.yml`: har push pe 23 tests chalata hai.
 
 ## 7. Interview ke 3 standard sawaal (apne jawab yahan likho)
 

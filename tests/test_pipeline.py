@@ -107,6 +107,12 @@ def test_findings_return_three_answers():
     assert len(out) == 3 and all(f.answer for f in out)
 
 
+def test_forecast_history_features_count_big_events():
+    df = _toy_catalog()
+    tab = a.weekly_cell_table(df)
+    assert (tab["n45_365d"] <= tab["n_365d"]).all() and (tab["n45_30d"] <= tab["n_30d"]).all()
+
+
 def test_forecast_table_has_no_future_leakage():
     df = _toy_catalog()
     tab = a.weekly_cell_table(df)
@@ -121,7 +127,7 @@ def test_forecast_table_has_no_future_leakage():
 def test_forecast_eval_outputs_metrics():
     df = _toy_catalog()
     r = a.forecast_eval(a.weekly_cell_table(df))
-    for k in ("baseline", "model"):
+    for k in ("baseline", "logistic", "boosting"):
         assert {"pr_auc", "f1", "precision", "recall"} <= set(r[k])
 
 

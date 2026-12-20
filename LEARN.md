@@ -57,7 +57,14 @@ Har finding mein p-value hai. **p < 0.05** ka matlab hai ki itna bada farak sirf
 - **Baseline:** har cell ka historical rate. Model ki value tabhi hai jab woh baseline ko beat kare.
 - **Time-based split:** random split se future ka data train mein aa jaata, jo cheating hoti.
 - Metrics: positive rate bahut kam hai (imbalanced data), isliye accuracy misleading hai. Isliye PR-AUC, precision, recall aur F1 use kiye. `class_weight="balanced"` rare class ko zyada weight deta hai.
-- Agar result mein model baseline ke barabar aaye, to ye bhi achha result hai. Bolo: "earthquake prediction genuinely hard hai, aur maine ise honestly measure kiya." Interviewer ko ye honesty pasand aati hai.
+- **Asli data pe kya hua (interview story):**
+    1. Pehla model (logistic regression, sirf recent counts) baseline se **haar gaya**: PR-AUC 0.46 vs 0.55.
+    2. Kyun haara? Baseline har cell ki long-term activity jaanta tha, aur model ke paas woh information nahi thi.
+    3. Fix: leak-free features add kiye: `n45_30d` aur `n45_365d`, yaani pichhle 30 aur 365 din mein M4.5+ ki ginti. Ye **prefix sum** se O(1) mein nikalte hain.
+    4. Ek galat tareeka bhi try kiya: train labels se "rate" feature banana. Usse score badha, par ye **target leakage** tha, isliye use hata diya.
+    5. Result: gradient boosting 0.562 vs baseline 0.547. Chhota sa farak, par honest hai.
+    6. Permutation importance: sabse useful feature `n45_365d` hai, aur `n_7d` ka kaam lagbhag zero hai.
+- **Gradient boosting kya hai:** bahut saare chhote decision trees, jisme har naya tree pichhle trees ki galtiyan sudharta hai. Ye non-linear patterns pakad leta hai, jo logistic regression nahi pakad sakta.
 
 ## 5. `app.py` (Streamlit)
 

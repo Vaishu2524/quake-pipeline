@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from sklearn.cluster import DBSCAN
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score
 from sklearn.neighbors import BallTree
@@ -155,7 +157,7 @@ def aftershock_clusters(df: pd.DataFrame, eps_km: float = 50, km_per_day: float 
 
 # ================================================================ forecast
 CELL_DEG = 5
-FEATURES = ["n_7d", "n_30d", "n_365d", "max_mag_30d", "mean_depth_365d", "dist_to_plate_km"]
+FEATURES = ["n_7d", "n_30d", "n_365d", "n45_30d", "n45_365d", "max_mag_30d", "mean_depth_365d", "dist_to_plate_km"]
 
 
 def weekly_cell_table(df: pd.DataFrame) -> pd.DataFrame:
@@ -177,6 +179,7 @@ def weekly_cell_table(df: pd.DataFrame) -> pd.DataFrame:
         g = g.sort_values("time")
         t = g["time"].dt.as_unit("ns").astype("int64").values
         mag, depth = g["mag"].values, g["depth"].values
+        big = np.concatenate([[0], np.cumsum(mag >= 4.5)])   # prefix sum: O(1) mein "kitne M4.5+ is window mein"
         lat_c = (int(cell.split("_")[0]) + 0.5) * CELL_DEG
         lon_c = (int(cell.split("_")[1]) + 0.5) * CELL_DEG
         dist = float(distance_to_plate_km(np.array([lat_c]), np.array([lon_c]))[0])
@@ -192,6 +195,8 @@ def weekly_cell_table(df: pd.DataFrame) -> pd.DataFrame:
                 "n_7d": int(i_now[j] - i_7[j]),
                 "n_30d": int(i_now[j] - i_30[j]),
                 "n_365d": int(i_now[j] - i_365[j]),
+                "n45_30d": int(big[i_now[j]] - big[i_30[j]]),
+                "n45_365d": int(big[i_now[j]] - big[i_365[j]]),
                 "max_mag_30d": float(mag[p30].max()) if i_now[j] > i_30[j] else 0.0,
                 "mean_depth_365d": float(depth[p365].mean()) if i_now[j] > i_365[j] else 0.0,
                 "dist_to_plate_km": dist,
@@ -208,35 +213,39 @@ def _best_threshold(y: np.ndarray, p: np.ndarray) -> float:
 def forecast_eval(table: pd.DataFrame, test_frac: float = 0.25) -> dict:
     """
     Time-based split: pehle 75% hafte train, last 25% test (future ko past se predict).
-    Baseline = "historical rate": har cell ka train period mein label=1 kitni baar hua.
-    Model    = logistic regression on recent-activity features.
-    Dono ka threshold train data pe tune hota hai, test pe sirf evaluate.
+    3 approaches compare:
+      baseline : "historical rate" = har cell ka train period mein label=1 kitni baar hua
+      logistic : log(features) pe logistic regression (simple, linear)
+      boosting : HistGradientBoosting (trees, non-linear interactions pakadta hai)
+    Threshold train data pe tune hota hai, test pe sirf evaluate.
     """
     weeks = np.sort(table["week"].unique())
     cut = weeks[int(len(weeks) * (1 - test_frac))]
     train, test = table[table["week"] < cut], table[table["week"] >= cut]
+    y_tr, y_te = train["label"].values, test["label"].values
 
     rate = train.groupby("cell")["label"].mean()
-    base_tr = train["cell"].map(rate).values
-    base_te = test["cell"].map(rate).fillna(0).values
+    preds = {"baseline": (train["cell"].map(rate).values, test["cell"].map(rate).fillna(0).values)}
 
-    X_tr, X_te = np.log1p(train[FEATURES].values), np.log1p(test[FEATURES].values)
-    model = LogisticRegression(max_iter=2000, class_weight="balanced").fit(X_tr, train["label"])
-    m_tr, m_te = model.predict_proba(X_tr)[:, 1], model.predict_proba(X_te)[:, 1]
+    lr = LogisticRegression(max_iter=3000).fit(np.log1p(train[FEATURES].values), y_tr)
+    preds["logistic"] = (lr.predict_proba(np.log1p(train[FEATURES].values))[:, 1],
+                         lr.predict_proba(np.log1p(test[FEATURES].values))[:, 1])
 
-    def score(y, p_tr, p_te, y_tr):
+    gb = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05, random_state=0).fit(train[FEATURES], y_tr)
+    preds["boosting"] = (gb.predict_proba(train[FEATURES])[:, 1], gb.predict_proba(test[FEATURES])[:, 1])
+
+    out = {"train_rows": len(train), "test_rows": len(test), "positive_rate_test": float(y_te.mean())}
+    for name, (p_tr, p_te) in preds.items():
         t = _best_threshold(y_tr, p_tr)
         pred = p_te >= t
-        return {"pr_auc": average_precision_score(y, p_te),
-                "f1": f1_score(y, pred, zero_division=0),
-                "precision": precision_score(y, pred, zero_division=0),
-                "recall": recall_score(y, pred, zero_division=0)}
+        out[name] = {"pr_auc": average_precision_score(y_te, p_te),
+                     "f1": f1_score(y_te, pred, zero_division=0),
+                     "precision": precision_score(y_te, pred, zero_division=0),
+                     "recall": recall_score(y_te, pred, zero_division=0)}
 
-    y_tr, y_te = train["label"].values, test["label"].values
-    return {
-        "train_rows": len(train), "test_rows": len(test),
-        "positive_rate_test": float(y_te.mean()),
-        "baseline": score(y_te, base_tr, base_te, y_tr),
-        "model": score(y_te, m_tr, m_te, y_tr),
-        "coefficients": dict(zip(FEATURES, model.coef_[0].round(3))),
-    }
+    # Kaunsa feature kitna kaam ka? Ek feature shuffle karo, PR-AUC kitna gira = importance
+    sample = test.sample(min(20000, len(test)), random_state=0)
+    imp = permutation_importance(gb, sample[FEATURES], sample["label"], scoring="average_precision",
+                                 n_repeats=3, random_state=0)
+    out["importance"] = dict(zip(FEATURES, imp.importances_mean.round(4)))
+    return out

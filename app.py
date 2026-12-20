@@ -101,18 +101,20 @@ with tab_after:
         st.info("Is filter mein koi sequence nahi mila.")
     else:
         st.dataframe(seq[["mainshock_time", "mainshock_mag", "lat", "lon", "events", "duration_days"]]
-                     .round(2).head(25), width="stretch")
+                     .round({"lat": 2, "lon": 2, "duration_days": 1}).head(25), width="stretch")
 
 # ---------------------------------------------------------------- forecast
 with tab_fc:
     st.subheader("Agle 7 din mein M4.5+? (5° x 5° cells, weekly)")
     r = forecast_results(df_all)
-    res = pd.DataFrame({"Baseline (historical rate)": r["baseline"], "Logistic regression": r["model"]}).T
+    res = pd.DataFrame({"Baseline (historical rate)": r["baseline"], "Logistic regression": r["logistic"],
+                        "Gradient boosting": r["boosting"]}).T
     st.dataframe(res.round(3), width="stretch")
     st.caption(f"Time-based split: train {r['train_rows']:,} rows, test {r['test_rows']:,} rows "
                f"(last 25% weeks). Test positive rate {r['positive_rate_test']:.1%}. "
                "Earthquake prediction mushkil hai: model baseline se kitna aage hai, wahi asli result hai.")
-    st.bar_chart(pd.Series(r["coefficients"], name="coefficient"))
+    st.caption("Feature importance (permutation: feature shuffle karne pe PR-AUC kitna gira)")
+    st.bar_chart(pd.Series(r["importance"], name="PR-AUC drop").sort_values(ascending=False))
 
 # ---------------------------------------------------------------- sql
 with tab_sql:
